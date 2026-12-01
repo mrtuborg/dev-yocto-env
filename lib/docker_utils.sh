@@ -109,8 +109,8 @@ _prepare_container_identity() {
     # target UID/GID (getpwuid returns the first match, so a duplicate would
     # win and hand back the wrong home), then re-add 'vari' at the UID:GID the
     # container actually runs as. Keeping the name and the /home/vari home path
-    # preserves the HOME export and the ~/.ssh, .gitconfig and .git-credentials
-    # mounts set up below.
+    # preserves the HOME export, the ~/.ssh mount and the .gitconfig and
+    # .git-credentials files set up below.
     awk -F: -v uid="${WORKDIR_UID}" '$1 != "vari" && $3 != uid' "${image_passwd}" > "${out_passwd}" || return 1
     printf 'vari:x:%s:%s:vari:/home/vari:/bin/bash\n' "${WORKDIR_UID}" "${WORKDIR_GID}" >> "${out_passwd}"
 
@@ -120,6 +120,27 @@ _prepare_container_identity() {
     _CONTAINER_PASSWD_FILE="${out_passwd}"
     _CONTAINER_GROUP_FILE="${out_group}"
     return 0
+}
+
+# Atomically replace file $1 with stdin, unless it already has that content.
+# The temp file is created by mktemp (mode 0600) in the same directory, so the
+# final mv is a rename: readers never see a partial file, and it also replaces
+# files the caller can't write to but may unlink (e.g. root-owned stubs in a
+# directory the caller owns). Unchanged files are left alone because a running
+# container may be reading them, and over VirtioFS (Docker Desktop on macOS) a
+# rename makes the file briefly vanish (ENOENT) for readers in the container.
+_update_file_atomic() {
+    local dest="$1" tmp
+    tmp=$(mktemp "${dest}.XXXXXX") || return 1
+    if cat > "$tmp"; then
+        if [[ -f "$dest" ]] && cmp -s "$tmp" "$dest"; then
+            rm -f "$tmp"
+            return 0
+        fi
+        mv -f "$tmp" "$dest" && return 0
+    fi
+    rm -f "$tmp"
+    return 1
 }
 
 # Common docker execution function
@@ -193,7 +214,7 @@ _run_docker() {
         # Running as a numeric UID:GID (to match the host, for bind-mount
         # write access) means the container has no matching /etc/passwd
         # entry, so Docker can't auto-derive HOME from it. Force HOME back
-        # to /home/vari explicitly so the git-credentials/.gitconfig mounts
+        # to /home/vari explicitly so the git-credentials/.gitconfig files
         # below (and BitBake's HOME expectations) keep working.
         -e HOME=/home/vari
         --rm
@@ -228,20 +249,39 @@ _run_docker() {
         docker_args+=(-v "${SSH_AUTH_SOCK}:/run/ssh-agent.sock")
     fi
 
-    # Mount git-credentials if available (for HTTPS fetches with GHE_TOKEN).
+    # Provide git-credentials if available (for HTTPS fetches with GHE_TOKEN).
     # BitBake sanitises the environment, so GIT_CONFIG_* env vars won't reach
-    # the fetcher's git process.  Instead, mount a .gitconfig that enables the
-    # credential store — git reads $HOME/.gitconfig natively and BitBake
+    # the fetcher's git process.  Instead, provide a .gitconfig that enables
+    # the credential store — git reads $HOME/.gitconfig natively and BitBake
     # preserves HOME="/home/vari".
+    #
+    # Both files are copied into HOME_DIR (which already is /home/vari in the
+    # container) instead of being bind-mounted on top of it: a file bind nested
+    # inside a directory bind fails on Docker Desktop for macOS with VirtioFS
+    # ("mountpoint ... is outside of rootfs", docker/desktop-feedback#420).
+    # The copies are refreshed on every run and removed once the host file is
+    # gone, so a stale token is never used.
+    #
+    # credential.helper — use stored .git-credentials for HTTPS auth
+    # url.insteadOf    — rewrite SSH git@ URLs to HTTPS so private repos
+    #                    accessible via token don't require SSH key/agent
+    local _gitcreds="${HOME_DIR}/.git-credentials"
+    local _gitcfg="${HOME_DIR}/.gitconfig"
+    local _gitcfg_content='[credential]\n\thelper = store\n[url "https://git.va-dev.no/"]\n\tinsteadOf = git@git.va-dev.no:\n'
     if [[ -f "$GIT_CREDENTIALS_PATH" ]]; then
-        mkdir -p "${PROJECT_TOP}/${POKY_TMP_DIR}"
-        local _gitcfg="${PROJECT_TOP}/${POKY_TMP_DIR}/.gitconfig-docker"
-        # credential.helper — use stored .git-credentials for HTTPS auth
-        # url.insteadOf    — rewrite SSH git@ URLs to HTTPS so private repos
-        #                    accessible via token don't require SSH key/agent
-        printf '[credential]\n\thelper = store\n[url "https://git.va-dev.no/"]\n\tinsteadOf = git@git.va-dev.no:\n' > "$_gitcfg"
-        docker_args+=(-v "${GIT_CREDENTIALS_PATH}:/home/vari/.git-credentials:ro${VOLUME_FLAGS}")
-        docker_args+=(-v "${_gitcfg}:/home/vari/.gitconfig:ro${VOLUME_FLAGS}")
+        _update_file_atomic "$_gitcreds" < "$GIT_CREDENTIALS_PATH" &&
+            printf "$_gitcfg_content" | _update_file_atomic "$_gitcfg" || {
+            echo "ERROR: Failed to copy git credentials into ${HOME_DIR}" >&2
+            return 1
+        }
+    else
+        rm -f "$_gitcreds"
+        # Only remove a .gitconfig this function generated (or an empty stub
+        # left by the former bind mount); keep one the user wrote via
+        # `git config --global` inside the container.
+        if [[ -f "$_gitcfg" ]] && { [[ ! -s "$_gitcfg" ]] || printf "$_gitcfg_content" | cmp -s - "$_gitcfg"; }; then
+            rm -f "$_gitcfg"
+        fi
     fi
     
     # Add extra docker args (e.g., --privileged on macOS)
