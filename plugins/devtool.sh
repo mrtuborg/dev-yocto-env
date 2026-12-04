@@ -20,6 +20,7 @@
 # Environment variables (all optional):
 #   DEVTOOL_BUILD_DIR    default Yocto build directory  (default: build_roomboard)
 #   BUILDHISTORY_DIR     override buildhistory packages path
+#                        (default: ${DEVTOOL_BUILD_DIR}/buildhistory/packages)
 
 devtool_init() {
     register_plugin_command \
@@ -36,7 +37,7 @@ devtool_init() {
 # ---------------------------------------------------------------------------
 _devtool_find_owner() {
     local target_path="$1"
-    local bh="${BUILDHISTORY_DIR:-${PROJECT_TOP}/build_roomboard/buildhistory/packages}"
+    local bh="${BUILDHISTORY_DIR:-${PROJECT_TOP}/${DEVTOOL_BUILD_DIR:-build_roomboard}/buildhistory/packages}"
 
     # Clear module-level output variables so stale values from a previous call
     # are never visible if this call fails early.
@@ -149,7 +150,9 @@ REQUIRES CONTAINER (poky must be running or startable):
 
 Environment variables:
   BUILDHISTORY_DIR   override buildhistory packages directory
-  DEVTOOL_BUILD_DIR  default build directory (overrides hard-coded build_roomboard)
+                     (default: $DEVTOOL_BUILD_DIR/buildhistory/packages)
+  DEVTOOL_BUILD_DIR  default build directory for every sub-command
+                     (default: build_roomboard)
 
 Examples:
   devtool who    /opt/roommate/scripts/crash-reporter.sh
@@ -347,7 +350,7 @@ _devtool_search() {
         return 1
     fi
     local pattern="$1"
-    local bh="${BUILDHISTORY_DIR:-${PROJECT_TOP}/build_roomboard/buildhistory/packages}"
+    local bh="${BUILDHISTORY_DIR:-${PROJECT_TOP}/${DEVTOOL_BUILD_DIR:-build_roomboard}/buildhistory/packages}"
 
     if [[ ! -d "$bh" ]]; then
         echo "ERROR: buildhistory not found: $bh" >&2
@@ -397,7 +400,7 @@ _devtool_files() {
         return 1
     fi
     local recipe="$1"
-    local bh="${BUILDHISTORY_DIR:-${PROJECT_TOP}/build_roomboard/buildhistory/packages}"
+    local bh="${BUILDHISTORY_DIR:-${PROJECT_TOP}/${DEVTOOL_BUILD_DIR:-build_roomboard}/buildhistory/packages}"
 
     if [[ ! -d "$bh" ]]; then
         echo "ERROR: buildhistory not found: $bh" >&2
