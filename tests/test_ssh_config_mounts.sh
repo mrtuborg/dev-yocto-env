@@ -17,6 +17,8 @@ source "$TEST_REPO/lib/docker_utils.sh"
 
 _host_home_dir() { printf '%s\n' "$TEST_HOST"; }
 _prepare_container_identity() { _CONTAINER_PASSWD_FILE=''; _CONTAINER_GROUP_FILE=''; }
+TEST_UNAME=Linux
+uname() { printf '%s\n' "$TEST_UNAME"; }
 
 _test_runtime() {
     TEST_CONFIG_MOUNT=''
