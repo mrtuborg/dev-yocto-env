@@ -6,7 +6,7 @@
 set -e
 
 TEST_REPO=${TEST_REPO:-$(cd "$(dirname "$0")/.." && pwd)}
-TEST_ROOT=$(mktemp -d "${TEST_REPO}/.ssh-config-test.XXXXXX")
+TEST_ROOT=$(cd "$(mktemp -d "${TEST_REPO}/.ssh-config-test.XXXXXX")" && pwd -P)
 trap 'rm -rf "$TEST_ROOT"' EXIT
 mkdir -p "$TEST_ROOT/project" "$TEST_ROOT/dotfiles/tree"
 new_ssh_fixture() {
