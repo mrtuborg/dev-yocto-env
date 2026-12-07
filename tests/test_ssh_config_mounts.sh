@@ -105,3 +105,11 @@ ln -s "$TEST_ROOT/dotfiles/missing" "$TEST_HOST/.ssh/config"
 _run_docker false linux/amd64 true > "$TEST_ROOT/run.log"
 assert_equal "$TEST_CONFIG_MOUNT" ''
 printf 'PASS: broken config symlink adds no invalid bind mount\n'
+
+TEST_UNAME=Darwin
+new_ssh_fixture outside-home
+ln -s "$TEST_ROOT/dotfiles/config" "$TEST_HOST/.ssh/config"
+_run_docker false linux/amd64 true > "$TEST_ROOT/run.log" 2>&1
+assert_equal "$TEST_CONFIG_MOUNT" ''
+grep -q 'may not be shared' "$TEST_ROOT/run.log"
+printf 'PASS: macOS skips a config outside the host home\n'
