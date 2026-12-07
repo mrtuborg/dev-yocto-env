@@ -43,7 +43,9 @@ _load_default_exports() {
         return 1
     fi
     
-    YOCTO_RELEASE=kirkstone
+    # Honour the consumer's YOCTO_RELEASE (see core/config.sh); only fall back
+    # to kirkstone when it is unset or empty, as config.sh does.
+    YOCTO_RELEASE=${YOCTO_RELEASE:-kirkstone}
     VDE_VERSION=22.04
     VDE_IMAGE=poky-vde
     # DOCKER_REGISTRY is deployment-specific and must already have been set
