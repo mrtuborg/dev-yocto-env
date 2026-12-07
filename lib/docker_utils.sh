@@ -222,6 +222,8 @@ _run_docker() {
     # source, and mount it at the FIRST target named by the symlink: mounting
     # only at realpath's final target leaves intermediate symlinks missing.
     # Relative links within .ssh already work through the directory bind.
+    # The bind target is the literal path from the link, so it shadows any
+    # file the image has at that path (e.g. a link to /etc/ssh/ssh_config).
     if [[ -L "${SSH_PATH}/config" ]]; then
         local _ssh_cfg_target _ssh_cfg_source
         _ssh_cfg_target="$(readlink "${SSH_PATH}/config")"
