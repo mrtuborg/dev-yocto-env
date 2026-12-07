@@ -100,6 +100,13 @@ ln -s "$TEST_ROOT/dotfiles/current/config" "$TEST_HOST/.ssh/config"
 check_config 'symlinked target directory' "$TEST_ROOT/dotfiles/tree/config:$TEST_ROOT/dotfiles/current/config:ro"
 rm "$TEST_HOST/.ssh/config"
 
+new_ssh_fixture relative-to-absolute
+mkdir -p "$TEST_HOST/.ssh/config.d"
+ln -s "$TEST_ROOT/dotfiles/config" "$TEST_HOST/.ssh/config.d/managed"
+ln -s config.d/managed "$TEST_HOST/.ssh/config"
+check_config 'relative link to an absolute link' "$TEST_ROOT/dotfiles/config:$TEST_ROOT/dotfiles/config:ro"
+rm "$TEST_HOST/.ssh/config"
+
 new_ssh_fixture broken
 ln -s "$TEST_ROOT/dotfiles/missing" "$TEST_HOST/.ssh/config"
 _run_docker false linux/amd64 true > "$TEST_ROOT/run.log"
