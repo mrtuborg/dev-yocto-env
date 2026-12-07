@@ -217,6 +217,24 @@ _run_docker() {
         docker_args+=(-v "${_CONTAINER_GROUP_FILE}:/etc/group:ro${VOLUME_FLAGS}")
     fi
 
+    # The .ssh bind preserves config symlinks, but an absolute target outside
+    # that mount is absent in the container. Resolve the host file for the
+    # source, and mount it at the FIRST target named by the symlink: mounting
+    # only at realpath's final target leaves intermediate symlinks missing.
+    # Relative links within .ssh already work through the directory bind.
+    if [[ -L "${SSH_PATH}/config" ]]; then
+        local _ssh_cfg_target _ssh_cfg_source
+        _ssh_cfg_target="$(readlink "${SSH_PATH}/config")"
+        case "${_ssh_cfg_target}" in
+            /*)
+                _ssh_cfg_source="$(realpath "${SSH_PATH}/config" 2>/dev/null)" || _ssh_cfg_source=""
+                if [[ -f "${_ssh_cfg_source}" ]]; then
+                    docker_args+=(-v "${_ssh_cfg_source}:${_ssh_cfg_target}:ro${VOLUME_FLAGS}")
+                fi
+                ;;
+        esac
+    fi
+
     # SSTATE_DIR, DL_DIR, and TMPDIR are all set and passed through by
     # apply_passthrough.sh inside the container. Do not inject them via -e here
     # — a host TMPDIR (e.g. /var/folders/... on macOS) would override the
