@@ -229,7 +229,13 @@ _run_docker() {
             /*)
                 _ssh_cfg_source="$(realpath "${SSH_PATH}/config" 2>/dev/null)" || _ssh_cfg_source=""
                 if [[ -f "${_ssh_cfg_source}" ]]; then
-                    docker_args+=(-v "${_ssh_cfg_source}:${_ssh_cfg_target}:ro${VOLUME_FLAGS}")
+                    if [[ "${_ssh_cfg_source}${_ssh_cfg_target}" == *:* ]]; then
+                        echo "⚠️  SSH config path contains ':'; skipping SSH config mount" >&2
+                    elif [[ "$(uname -s)" == "Darwin" ]] && [[ "${_ssh_cfg_source}" != "${HOST_HOME}/"* ]]; then
+                        echo "⚠️  ${_ssh_cfg_source} is outside ${HOST_HOME} and may not be shared with the container VM; skipping SSH config mount" >&2
+                    else
+                        docker_args+=(-v "${_ssh_cfg_source}:${_ssh_cfg_target}:ro${VOLUME_FLAGS}")
+                    fi
                 fi
                 ;;
         esac
