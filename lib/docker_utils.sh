@@ -217,6 +217,39 @@ _run_docker() {
         docker_args+=(-v "${_CONTAINER_GROUP_FILE}:/etc/group:ro${VOLUME_FLAGS}")
     fi
 
+    # The .ssh bind preserves config symlinks, but an absolute target outside
+    # that mount is absent in the container. Resolve the host file for the
+    # source, and mount it at the FIRST target named by the symlink: mounting
+    # only at realpath's final target leaves intermediate symlinks missing.
+    # Relative links within .ssh already work through the directory bind.
+    # The bind target is the literal path from the link, so it shadows any
+    # file the image has at that path (e.g. a link to /etc/ssh/ssh_config).
+    if [[ -L "${SSH_PATH}/config" ]]; then
+        local _ssh_cfg_link="${SSH_PATH}/config" _ssh_cfg_target _ssh_cfg_source _ssh_cfg_hops=0
+        _ssh_cfg_target="$(readlink "${_ssh_cfg_link}")"
+        # Relative hops inside .ssh are visible through the directory bind;
+        # follow them so a later absolute hop still gets its target mounted.
+        while [[ "${_ssh_cfg_target}" != /* && "${_ssh_cfg_target}" != *..* ]] \
+            && [[ -L "${_ssh_cfg_link%/*}/${_ssh_cfg_target}" ]] && (( _ssh_cfg_hops++ < 8 )); do
+            _ssh_cfg_link="${_ssh_cfg_link%/*}/${_ssh_cfg_target}"
+            _ssh_cfg_target="$(readlink "${_ssh_cfg_link}")"
+        done
+        case "${_ssh_cfg_target}" in
+            /*)
+                _ssh_cfg_source="$(realpath "${SSH_PATH}/config" 2>/dev/null)" || _ssh_cfg_source=""
+                if [[ -f "${_ssh_cfg_source}" ]]; then
+                    if [[ "${_ssh_cfg_source}${_ssh_cfg_target}" == *:* ]]; then
+                        echo "⚠️  SSH config path contains ':'; skipping SSH config mount" >&2
+                    elif [[ "$(uname -s)" == "Darwin" ]] && [[ "${_ssh_cfg_source}" != "${HOST_HOME}/"* ]]; then
+                        echo "⚠️  ${_ssh_cfg_source} is outside ${HOST_HOME} and may not be shared with the container VM; skipping SSH config mount" >&2
+                    else
+                        docker_args+=(-v "${_ssh_cfg_source}:${_ssh_cfg_target}:ro${VOLUME_FLAGS}")
+                    fi
+                fi
+                ;;
+        esac
+    fi
+
     # SSTATE_DIR, DL_DIR, and TMPDIR are all set and passed through by
     # apply_passthrough.sh inside the container. Do not inject them via -e here
     # — a host TMPDIR (e.g. /var/folders/... on macOS) would override the
